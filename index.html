@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline Share</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#16202a;--mute:#5d6b78;--line:#dde3e8;--accent:#0b7a6b;--accent-ink:#fff;--bar:#e3e9ee;--warn:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#10161b;--card:#192229;--ink:#e8eef2;--mute:#97a6b2;--line:#2a3640;--accent:#2fbfa9;--accent-ink:#06211c;--bar:#26323b;--warn:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px 16px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 4px}
+h1{font-size:22px;margin:0}
+.tag{color:var(--mute);margin:0 0 16px;font-size:14px}
+h2{font-size:16px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+button,.btn{font:inherit;background:var(--accent);color:var(--accent-ink);border:0;border-radius:10px;padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+button.ghost,.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.small,.btn.small{padding:5px 10px;font-size:14px}
+input[type=text],input[type=password],input[type=tel],textarea{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+textarea{min-height:70px;resize:vertical}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;color:var(--mute)}
+.drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row.center{justify-content:center;margin-top:10px}
+.list>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.list>div:first-child{border-top:0}
+.name{overflow-wrap:anywhere;min-width:0}
+.mute{color:var(--mute);font-size:14px}
+.bar{height:6px;background:var(--bar);border-radius:3px;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+.up{padding:8px 0;border-top:1px solid var(--line)}
+.up:first-child{border-top:0}
+.qrbox{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.qrbox>div{flex:1 1 260px;min-width:0}
+.qrbox img{flex:none;width:200px;height:200px;border-radius:10px;border:1px solid var(--line);background:#fff}
+.pin{font:700 30px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.18em}
+.addr{font:15px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.err{color:var(--warn)}
+.urlrow{padding:2px 0}.urlrow.pick{cursor:pointer}.urlrow.sel{font-weight:700}.urlrow.pick:not(.sel){opacity:.75}
+.tagh{font:600 12px system-ui,sans-serif;background:var(--accent);color:var(--accent-ink);border-radius:6px;padding:1px 6px;white-space:nowrap}
+.incoming{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 28%,transparent)}
+.incoming .list>div{flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--accent);color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.3);z-index:50;max-width:92vw;display:flex;gap:10px;align-items:center}
+.toast.hidden{display:none}
+.act .bar{margin-top:4px}
+.hidden{display:none!important}
+#gate{max-width:360px;margin:12vh auto 0;text-align:center}
+#gate input{text-align:center;font-size:26px;letter-spacing:.3em}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1 id="title">Offline Share</h1>
+  <div class="row">
+    <button class="ghost small hidden" id="stopBtn" data-t="stopSharing"></button>
+    <button class="ghost small" id="langBtn">हिन्दी</button>
+  </div>
+</header>
+<p class="tag" data-t="tagline"></p>
+
+<section id="gate" class="card hidden">
+  <h2 data-t="enterPin"></h2>
+  <p id="gateWho" class="mute" style="margin:0 0 10px"></p>
+  <input id="pinInput" type="tel" inputmode="numeric" maxlength="12" autocomplete="off">
+  <p id="gateErr" class="err"></p>
+  <button id="pinGo" data-t="connect"></button>
+</section>
+
+<div id="app" class="hidden">
+  <section id="incomingCard" class="card incoming hidden" role="alert">
+    <h2 data-t="incoming"></h2>
+    <div id="incoming" class="list"></div>
+  </section>
+  <section id="activeCard" class="card hidden">
+    <h2 data-t="receiving"></h2>
+    <div id="active" class="list"></div>
+  </section>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <section id="hostCard" class="card hidden">
+    <h2 data-t="connectDevice"></h2>
+    <div class="qrbox">
+      <img id="qrImg" alt="QR code">
+      <div>
+        <div class="mute" data-t="scanQr"></div>
+        <p class="mute" style="margin:14px 0 4px" data-t="noCamera"></p>
+        <div id="urls" class="addr"></div>
+        <div id="urlHint" class="mute" style="margin-top:6px"></div>
+        <div id="mdnsRow" class="hidden" style="margin-top:8px"><span class="mute" data-t="nameAddr"></span> <span class="addr" id="mdnsUrl"></span></div>
+        <div class="row" style="margin-top:10px"><button class="ghost small" id="helpBtn" data-t="cantConnect"></button></div>
+        <div id="helpBox" class="hidden" style="margin-top:10px"></div>
+        <p class="mute" style="margin:14px 0 2px" data-t="pin"></p>
+        <div class="pin" id="pinShow"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 id="sendTitle"></h2>
+    <div id="nameRow" class="hidden" style="margin-bottom:10px">
+      <input type="text" id="senderName" data-tp="yourName">
+    </div>
+    <div class="drop" id="drop">
+      <div data-t="dropHint"></div>
+      <div class="row center">
+        <button id="pickFiles" data-t="chooseFiles"></button>
+        <button id="pickFolder" class="ghost" data-t="chooseFolder"></button>
+      </div>
+    </div>
+    <input type="file" id="fileIn" multiple class="hidden">
+    <input type="file" id="dirIn" webkitdirectory class="hidden">
+    <div id="ups" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card" id="shareCard">
+    <h2 data-t="available"></h2>
+    <div id="files" class="list"></div>
+    <div class="row" style="margin-top:10px"><a class="btn ghost small hidden" id="zipBtn" href="/zip" data-t="downloadAll"></a></div>
+  </section>
+
+  <section class="card hidden" id="recvCard">
+    <h2 data-t="received"></h2>
+    <div class="mute"><span data-t="savedIn"></span>: <span id="inboxPath" class="addr"></span></div>
+    <div class="row" style="margin:8px 0"><button class="small" id="openRecv" data-t="openFolder"></button>
+      <label class="mute" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="soundTgl" checked> <span data-t="soundOn"></span></label>
+      <span class="mute" id="freeSpace"></span></div>
+    <div id="recv" class="list" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-t="clipboard"></h2>
+    <textarea id="clipIn" data-tp="clipHint"></textarea>
+    <div class="row" style="margin:8px 0"><button id="clipSend" data-t="send"></button></div>
+    <div id="clips" class="list"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-t="nearby"></h2>
+    <div id="peers" class="list"></div>
+  </section>
+</div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const T = {
+  en: {tagline:"Move files between devices without internet, cables or pendrives.", enterPin:"Enter the PIN shown on the other device", connect:"Connect",
+    incoming:"Incoming files", wants:"wants to send", fileOne:"file", fileMany:"files", aDevice:"A device", accept:"Accept", reject:"Reject", alwaysAccept:"Always accept from this device",
+    waitApprove:"Waiting for the laptop owner to accept...", rejectedMsg:"Rejected by the laptop owner", expiredMsg:"No answer from the laptop owner. Try again.", cancelledMsg:"Cancelled", cancel:"Cancel", noSpace:"Not enough free space on the laptop", receiving:"Receiving now", nameAddr:"Or by name (laptops; most phones can't use this):", cantConnect:"Can't connect?", helpClose:"Hide help", helpTitle:"Other device can't open the page? Try these, in order:",
+    help1:"Both devices must be on the SAME Wi-Fi. Check the Wi-Fi name on both.", help2:"Some Wi-Fi networks (offices, colleges, hotels, some routers) block devices from talking to each other, so the address never opens. That is a Wi-Fi setting, not a fault in this app.",
+    help3:"Most reliable: turn on the hotspot on your PHONE, join it from this laptop, then restart Offline Share and scan the new QR code. No internet is needed.", help4:"Or use this laptop's hotspot (Settings > Mobile hotspot on Windows), join it from the other device and use the hotspot address shown above.", help5:"Two laptops: connect them with one LAN cable, or use either laptop's hotspot.", help6:"Windows firewall asked for permission? Tick both Private and Public.", helpNow:"This laptop's addresses",
+    helpAuto:"No device has connected yet. Stuck? Tap Can't connect?", openFolder:"Open folder", soundOn:"Play a sound when files arrive", freeLeft:"free on this disk", arrived:"Received", show:"Show", leftT:"left", batchDone:"All files received",
+    notApproved:"The laptop did not approve this file. Send it again.", stopSharing:"Stop sharing", stopConfirm:"Stop sharing and close Offline Share?", stopped:"Offline Share has stopped. You can close this window.",
+    noNet:"No network found on this laptop, so other devices cannot connect. Join your phone's hotspot, or turn on this laptop's hotspot, then restart the program.",
+    hotspotTag:"hotspot: for phones joined to this laptop's hotspot", pickAddr:"This laptop has several addresses. Tap the one for the network the other device is on, then scan the QR code.",
+    wrongPin:"Wrong PIN", pinHint:"Check the PIN now shown on the laptop. It changes every time the program is restarted.", netErr:"Cannot reach the laptop. Make sure both devices are on the same Wi-Fi or hotspot.", connectingTo:"Connecting to", session:"session", locked:"Too many tries. Please wait a few seconds.", connectDevice:"Connect another device", scanQr:"Phone: scan this QR code",
+    noCamera:"No camera (laptop)? Open this address in a browser and type the PIN", pin:"PIN", sendTo:"Send files to this device", shareFrom:"Share files from this laptop",
+    dropHint:"Drop files or folders here", chooseFiles:"Choose files", chooseFolder:"Choose folder", yourName:"Your name (optional, makes a folder for your files)",
+    available:"Files available to download", none:"Nothing here yet", download:"Download", downloadAll:"Download all (ZIP)", remove:"Remove", received:"Received files",
+    savedIn:"Saved in", clipboard:"Shared text and clipboard", clipHint:"Type or paste text to send", send:"Send", copy:"Copy", copied:"Copied", nearby:"Nearby devices",
+    nearbyNone:"No other devices found. Run Offline Share on them too.", open:"Open", done:"Done", resuming:"Connection lost, resuming...", failed:"Failed", lang:"हिन्दी"},
+  hi: {tagline:"बिना इंटरनेट, केबल या पेनड्राइव के फ़ाइलें एक डिवाइस से दूसरे में भेजें।", enterPin:"दूसरे डिवाइस पर दिख रहा पिन डालें", connect:"जुड़ें",
+    incoming:"आने वाली फ़ाइलें", wants:"भेजना चाहता है", fileOne:"फ़ाइल", fileMany:"फ़ाइलें", aDevice:"एक डिवाइस", accept:"स्वीकार करें", reject:"अस्वीकार करें", alwaysAccept:"इस डिवाइस से हमेशा स्वीकार करें",
+    waitApprove:"लैपटॉप के मालिक की स्वीकृति का इंतज़ार...", rejectedMsg:"लैपटॉप के मालिक ने अस्वीकार कर दिया", expiredMsg:"लैपटॉप से कोई जवाब नहीं मिला। फिर कोशिश करें।", cancelledMsg:"रद्द किया गया", cancel:"रद्द करें", noSpace:"लैपटॉप में पर्याप्त खाली जगह नहीं है", receiving:"अभी मिल रही हैं", nameAddr:"या नाम से (लैपटॉप; ज़्यादातर फ़ोन नहीं खोल पाते):", cantConnect:"कनेक्ट नहीं हो रहा?", helpClose:"मदद छिपाएँ", helpTitle:"दूसरा डिवाइस पेज नहीं खोल पा रहा? इन्हें क्रम से आज़माएँ:",
+    help1:"दोनों डिवाइस एक ही Wi-Fi पर होने चाहिए। दोनों पर Wi-Fi का नाम जाँचें।", help2:"कई Wi-Fi (ऑफिस, कॉलेज, होटल, कुछ राउटर) डिवाइसों को आपस में बात नहीं करने देते, इसलिए पता नहीं खुलता। यह Wi-Fi की सेटिंग है, ऐप की गलती नहीं।",
+    help3:"सबसे भरोसेमंद: अपने फ़ोन का हॉटस्पॉट चालू करें, इस लैपटॉप से उसमें जुड़ें, फिर Offline Share दोबारा चलाकर नया QR स्कैन करें। इंटरनेट ज़रूरी नहीं।", help4:"या इस लैपटॉप का हॉटस्पॉट चलाएँ (Windows: Settings > Mobile hotspot), दूसरे डिवाइस से जुड़ें और ऊपर दिखा हॉटस्पॉट पता इस्तेमाल करें।", help5:"दो लैपटॉप: एक LAN केबल से जोड़ें, या किसी एक का हॉटस्पॉट इस्तेमाल करें।", help6:"Windows फ़ायरवॉल ने अनुमति माँगी? Private और Public दोनों चुनें।", helpNow:"इस लैपटॉप के पते",
+    helpAuto:"अभी तक कोई डिवाइस नहीं जुड़ा। दिक्कत है? \"कनेक्ट नहीं हो रहा?\" दबाएँ।", openFolder:"फ़ोल्डर खोलें", soundOn:"फ़ाइल आने पर आवाज़ करें", freeLeft:"इस डिस्क पर खाली", arrived:"मिल गई", show:"दिखाएँ", leftT:"बाकी", batchDone:"सभी फ़ाइलें मिल गईं",
+    notApproved:"लैपटॉप ने इस फ़ाइल को मंज़ूर नहीं किया। फिर से भेजें।", stopSharing:"शेयरिंग बंद करें", stopConfirm:"शेयरिंग बंद करके Offline Share बंद करें?", stopped:"Offline Share बंद हो गया है। आप यह विंडो बंद कर सकते हैं।",
+    noNet:"इस लैपटॉप पर कोई नेटवर्क नहीं मिला, इसलिए दूसरे डिवाइस नहीं जुड़ सकते। अपने फ़ोन के हॉटस्पॉट से जुड़ें, या इस लैपटॉप का हॉटस्पॉट चालू करें, फिर प्रोग्राम दोबारा चलाएँ।",
+    hotspotTag:"हॉटस्पॉट: इस लैपटॉप के हॉटस्पॉट से जुड़े फ़ोन के लिए", pickAddr:"इस लैपटॉप के कई पते हैं। जिस नेटवर्क पर दूसरा डिवाइस है उसका पता चुनें, फिर QR कोड स्कैन करें।",
+    wrongPin:"गलत पिन", pinHint:"लैपटॉप पर अभी दिख रहा पिन देखें। प्रोग्राम दोबारा चलाने पर पिन बदल जाता है।", netErr:"लैपटॉप तक नहीं पहुँच पा रहे। जाँचें कि दोनों डिवाइस एक ही वाई-फ़ाई या हॉटस्पॉट पर हैं।", connectingTo:"जुड़ रहे हैं", session:"सेशन", locked:"बहुत ज़्यादा कोशिशें। कुछ सेकंड रुकें।", connectDevice:"दूसरा डिवाइस जोड़ें", scanQr:"फ़ोन: यह QR कोड स्कैन करें",
+    noCamera:"कैमरा नहीं है (लैपटॉप)? ब्राउज़र में यह पता खोलें और पिन डालें", pin:"पिन", sendTo:"इस डिवाइस को फ़ाइलें भेजें", shareFrom:"इस लैपटॉप से फ़ाइलें शेयर करें",
+    dropHint:"फ़ाइलें या फ़ोल्डर यहाँ छोड़ें", chooseFiles:"फ़ाइलें चुनें", chooseFolder:"फ़ोल्डर चुनें", yourName:"आपका नाम (वैकल्पिक, आपकी फ़ाइलों के लिए फ़ोल्डर बनेगा)",
+    available:"डाउनलोड के लिए उपलब्ध फ़ाइलें", none:"अभी कुछ नहीं है", download:"डाउनलोड", downloadAll:"सब डाउनलोड करें (ZIP)", remove:"हटाएँ", received:"प्राप्त फ़ाइलें",
+    savedIn:"यहाँ सेव हैं", clipboard:"साझा टेक्स्ट और क्लिपबोर्ड", clipHint:"भेजने के लिए टेक्स्ट लिखें या पेस्ट करें", send:"भेजें", copy:"कॉपी", copied:"कॉपी हो गया", nearby:"आस-पास के डिवाइस",
+    nearbyNone:"कोई और डिवाइस नहीं मिला। उन पर भी Offline Share चलाएँ।", open:"खोलें", done:"पूरा हुआ", resuming:"कनेक्शन टूटा, फिर शुरू हो रहा है...", failed:"विफल", lang:"English"}
+};
+let lang = (navigator.language || "").startsWith("hi") ? "hi" : "en";
+try { lang = localStorage.getItem("os_lang") || lang; } catch (e) {}
+const t = k => (T[lang] && T[lang][k]) || T.en[k] || k;
+let info = {};
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+  document.querySelectorAll("[data-tp]").forEach(e => e.placeholder = t(e.dataset.tp));
+  $("#langBtn").textContent = t("lang");
+  $("#sendTitle").textContent = info.is_host ? t("shareFrom") : t("sendTo");
+  if (info.is_host && info.urls) renderUrls(curUrl);
+  if (info.name) $("#gateWho").textContent = t("connectingTo") + ": " + info.name + " (" + t("session") + " " + (info.session || "") + ")";
+  renderLists();
+}
+$("#langBtn").onclick = () => { lang = lang === "en" ? "hi" : "en"; try { localStorage.setItem("os_lang", lang); } catch (e) {} applyLang(); };
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => n < 1024 ? n + " B" : n < 1048576 ? (n/1024).toFixed(1) + " KB" : n < 1073741824 ? (n/1048576).toFixed(1) + " MB" : (n/1073741824).toFixed(2) + " GB";
+const dl = p => "/d/" + p.split("/").map(encodeURIComponent).join("/");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  let body = {}; try { body = await r.json(); } catch (e) {}
+  if (r.status === 401) { location.reload(); throw new Error("auth"); }
+  if (!r.ok) throw Object.assign(new Error(body.error || r.status), {status: r.status, body});
+  return body;
+}
+const post = (p, o) => api(p, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(o)});
+
+/* ---------- start-up and PIN gate ---------- */
+async function login(pin) {
+  try { await post("/api/auth", {pin}); return true; }
+  catch (e) {
+    $("#gateErr").textContent = e.status === 429 ? t("locked") : e.status === 403 ? t("wrongPin") + ". " + t("pinHint") : t("netErr");
+    return false;
+  }
+}
+async function boot() {
+  const u = new URL(location.href), pin = u.searchParams.get("pin");
+  if (pin) { await login(pin); history.replaceState(null, "", u.pathname); }
+  info = await (await fetch("/api/info")).json();
+  baseTitle = "Offline Share - " + info.name; document.title = baseTitle;
+  if (!info.authed) { $("#gate").classList.remove("hidden"); applyLang(); $("#pinInput").focus(); return; }
+  $("#gate").classList.add("hidden"); $("#app").classList.remove("hidden");
+  if (info.is_host) {
+    $("#hostCard").classList.remove("hidden"); $("#recvCard").classList.remove("hidden");
+    $("#pinShow").textContent = info.pin; $("#inboxPath").textContent = info.inbox;
+    renderUrls(0);
+    $("#stopBtn").classList.remove("hidden");
+    try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
+    pollRequests(); setInterval(pollRequests, 1500);   // keeps running even when the window is in the background
+    if (info.quit_on_close) window.addEventListener("pagehide", () => { try { navigator.sendBeacon("/api/bye"); } catch (e) {} });
+  } else {
+    $("#nameRow").classList.remove("hidden");
+    $("#senderName").value = localStorage.getItem("os_sender") || "";
+    $("#senderName").oninput = e => localStorage.setItem("os_sender", e.target.value);
+  }
+  await refresh(); applyLang(); setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+}
+/* ---------- host: accept or reject incoming files ---------- */
+let baseTitle = "Offline Share", reqs = [];
+let lastSeq = null, speeds = {}, toastT = null;
+function toast(text, path) {
+  const el = $("#toast");
+  el.innerHTML = `<span>${esc(text)}</span>` + (path ? `<button class="ghost small" id="toastShow">${esc(t("show"))}</button>` : "");
+  el.classList.remove("hidden"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.add("hidden"), 8000);
+  if (path) $("#toastShow").onclick = () => openOnHost("file", path);
+}
+const openOnHost = (what, path) => post("/api/open", {what, path}).catch(() => {});
+function beep() {
+  try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain();
+    o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = 0.15; o.start(); o.stop(c.currentTime + 0.18); } catch (e) {}
+}
+function renderActive(list) {
+  $("#activeCard").classList.toggle("hidden", !list.length);
+  const now = Date.now() / 1000;
+  $("#active").innerHTML = list.map(a => {
+    const sp = speeds[a.id] || (speeds[a.id] = {t: now, b: a.received, v: 0});
+    if (now - sp.t >= 1) { const inst = (a.received - sp.b) / (now - sp.t); sp.v = sp.v ? sp.v * 0.6 + inst * 0.4 : inst; sp.t = now; sp.b = a.received; }
+    const left = sp.v > 1024 ? (a.size - a.received) / sp.v : NaN;
+    return `<div class="act" style="display:block"><div class="row" style="justify-content:space-between"><span class="name">${esc(a.name)} <span class="mute">${esc(a.sender || a.ip)}</span></span>
+      <span class="mute">${fmt(a.received)} / ${fmt(a.size)}${sp.v > 1024 ? " · " + fmt(sp.v) + "/s" : ""}${isFinite(left) ? " · " + fmtTime(left) + " " + t("leftT") : ""}</span></div>
+      <div class="bar"><i style="width:${a.size ? Math.min(100, a.received / a.size * 100) : 0}%"></i></div></div>`;
+  }).join("");
+}
+async function pollRequests() {
+  try {
+    const d = await api("/api/requests"); reqs = d.requests; renderIncoming(); renderActive(d.active || []);
+    $("#freeSpace").textContent = fmt(d.free) + " " + t("freeLeft"); $("#soundTgl").checked = d.sound;
+    if (lastSeq === null) lastSeq = d.seq;
+    else if (d.seq > lastSeq) {
+      const fresh = d.events.filter(e => e.n > lastSeq); lastSeq = d.seq;
+      const batch = fresh.find(e => e.kind === "batch"), files = fresh.filter(e => e.kind === "file");
+      if (batch) { toast(t("batchDone") + " (" + batch.count + ", " + fmt(batch.total) + ")"); notify(t("batchDone"), (batch.sender || batch.ip) + " · " + batch.count); }
+      else if (files.length) { toast(t("arrived") + ": " + files[files.length - 1].name, files[files.length - 1].name); notify(t("arrived"), files[files.length - 1].name); }
+      if (document.hidden) { document.title = "✔ " + baseTitle; }
+    }
+  } catch (e) {}
+}
+function notify(title, body) {
+  try { if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification(title, {body}); } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) renderIncoming(); });
+$("#openRecv").onclick = () => openOnHost("received");
+$("#soundTgl").onchange = e => post("/api/settings", {sound: e.target.checked}).catch(() => {});
+function renderIncoming() {
+  $("#incomingCard").classList.toggle("hidden", !reqs.length);
+  document.title = (reqs.length ? "(" + reqs.length + ") " : "") + baseTitle;
+  $("#incoming").innerHTML = reqs.map(r =>
+    `<div><div class="name"><b>${esc(r.sender || t("aDevice"))}</b> <span class="mute">(${esc(r.ip)})</span> ${t("wants")} <b>${r.count}</b> ${t(r.count === 1 ? "fileOne" : "fileMany")} · ${fmt(r.total)}
+     <div class="mute">${esc(r.names.join(", "))}${r.count > r.names.length ? " …" : ""}</div></div>
+     <div class="row"><button data-act="accept" data-id="${esc(r.id)}">${t("accept")}</button><button class="ghost" data-act="reject" data-id="${esc(r.id)}">${t("reject")}</button>
+     <button class="ghost small" data-act="accept_all" data-id="${esc(r.id)}">${t("alwaysAccept")}</button></div></div>`).join("");
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  b.disabled = true;
+  try { await post("/api/requests/" + b.dataset.id, {action: b.dataset.act}); } catch (err) {}
+  pollRequests(); setTimeout(refresh, 1500);
+});
+$("#stopBtn").onclick = async () => {
+  if (!confirm(t("stopConfirm"))) return;
+  try { await post("/api/quit", {}); } catch (e) {}
+  document.body.innerHTML = `<main><p style="margin-top:20vh;text-align:center;font-size:18px">${esc(t("stopped"))}</p></main>`;
+};
+
+function renderUrls(sel) {
+  const multi = info.urls.length > 1;
+  $("#urls").innerHTML = info.urls.map((x, i) =>
+    `<div class="urlrow${i === sel ? " sel" : ""}${multi ? " pick" : ""}" data-u="${i}">${esc(x)}${info.hotspot && info.hotspot[i] ? ` <span class="tagh">${t("hotspotTag")}</span>` : ""}</div>`).join("");
+  $("#urlHint").textContent = info.no_network ? t("noNet") : multi ? t("pickAddr") : "";
+  $("#urlHint").classList.toggle("err", !!info.no_network);
+  $("#qrImg").src = "/api/qr.svg?text=" + encodeURIComponent(info.urls[sel] + "?pin=" + info.pin);
+  curUrl = sel;
+  $("#mdnsRow").classList.toggle("hidden", !info.mdns); $("#mdnsUrl").textContent = info.mdns || "";
+}
+function renderHelp() {
+  const box = $("#helpBox"), open = !box.classList.contains("hidden");
+  $("#helpBtn").textContent = open ? t("cantConnect") : t("helpClose");
+  box.classList.toggle("hidden", open);
+  if (open) return;
+  box.innerHTML = `<div class="mute"><b>${esc(t("helpTitle"))}</b><ol style="margin:6px 0 0 18px;padding:0">` +
+    [1, 2, 3, 4, 5, 6].map(i => `<li>${esc(t("help" + i))}</li>`).join("") + `</ol><div style="margin-top:6px">${esc(t("helpNow"))}: <span class="addr">${esc(info.urls.join("  "))}</span></div></div>`;
+}
+$("#helpBtn").onclick = renderHelp;
+setTimeout(async () => {   // gentle nudge if nobody has connected after a minute
+  try { if (info.is_host && !info.no_network) { const i = await (await fetch("/api/info")).json(); if (!i.devices) { $("#urlHint").textContent = t("helpAuto"); } } } catch (e) {}
+}, 60000);
+let curUrl = 0;
+document.addEventListener("click", e => { const r = e.target.closest(".urlrow.pick"); if (r) renderUrls(+r.dataset.u); });
+$("#pinGo").onclick = async () => { if (await login($("#pinInput").value)) boot(); };
+$("#pinInput").onkeydown = e => { if (e.key === "Enter") $("#pinGo").click(); };
+
+/* ---------- lists ---------- */
+let state = {files: [], recv: [], clips: [], peers: []};
+async function refresh() {
+  try {
+    const jobs = [api("/api/files"), api("/api/clip"), api("/api/peers")];
+    if (info.is_host) jobs.push(api("/api/received"));
+    const [f, c, p, r] = await Promise.all(jobs);
+    state = {files: f.files, clips: c.items, peers: p.peers, recv: r ? r.files : []};
+    renderLists();
+  } catch (e) {}
+}
+function renderLists() {
+  $("#files").innerHTML = state.files.length ? state.files.map(f =>
+    `<div><div class="name">${esc(f.path)}<div class="mute">${fmt(f.size)}</div></div><div class="row">
+     <a class="btn small" href="${dl(f.path)}">${t("download")}</a>${info.is_host ? `<button class="ghost small" data-rm="${esc(f.path)}">${t("remove")}</button>` : ""}</div></div>`).join("")
+    : `<div class="mute">${t("none")}</div>`;
+  $("#zipBtn").classList.toggle("hidden", state.files.length < 2);
+  $("#recv").innerHTML = state.recv.length ? state.recv.slice(0, 50).map(f => `<div><div class="name">${esc(f.path)}<div class="mute">${fmt(f.size)}</div></div></div>`).join("")
+    : `<div class="mute">${t("none")}</div>`;
+  $("#clips").innerHTML = state.clips.length ? state.clips.map((c, i) =>
+    `<div><div class="name" style="white-space:pre-wrap">${esc(c.text.slice(0, 600))}</div><button class="ghost small" data-cp="${i}">${t("copy")}</button></div>`).join("")
+    : `<div class="mute">${t("none")}</div>`;
+  $("#peers").innerHTML = state.peers.length ? state.peers.map(p =>
+    `<div><div class="name">${esc(p.name)}<div class="mute">${esc(p.ip)}</div></div><a class="btn small" target="_blank" rel="noopener" href="${esc(p.url)}">${t("open")}</a></div>`).join("")
+    : `<div class="mute">${t("nearbyNone")}</div>`;
+}
+document.addEventListener("click", async e => {
+  const rm = e.target.closest("[data-rm]"), cp = e.target.closest("[data-cp]");
+  if (rm) { await api("/api/shared?path=" + encodeURIComponent(rm.dataset.rm), {method: "DELETE"}); refresh(); }
+  if (cp) {
+    const text = state.clips[+cp.dataset.cp].text;
+    try { await navigator.clipboard.writeText(text); }
+    catch (err) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    cp.textContent = t("copied"); setTimeout(() => cp.textContent = t("copy"), 1200);
+  }
+});
+$("#clipSend").onclick = async () => { const v = $("#clipIn").value; if (!v.trim()) return; await post("/api/clip", {text: v}); $("#clipIn").value = ""; refresh(); };
+
+/* ---------- sending (resumable, parallel chunks) ---------- */
+const CH = 8 * 1024 * 1024;
+const streamsN = () => { let n = 3; try { n = parseInt(new URLSearchParams(location.search).get("streams") || localStorage.getItem("os_streams") || "3", 10); } catch (e) {} return Math.min(8, Math.max(1, n || 3)); };
+const fmtTime = s => !isFinite(s) || s < 0 ? "" : s < 60 ? Math.ceil(s) + " s" : s < 3600 ? Math.floor(s / 60) + " min " + Math.ceil(s % 60) + " s" : Math.floor(s / 3600) + " h " + Math.ceil(s % 3600 / 60) + " min";
+function putChunk(id, off, blob, onProgress, reg) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    if (reg) reg(x);
+    x.open("PUT", "/api/upload/" + id + "?offset=" + off);
+    x.upload.onprogress = e => onProgress(e.loaded);
+    x.onload = () => {
+      let b = {}; try { b = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 200) resolve(b);
+      else if (x.status === 401) { location.reload(); reject(new Error("auth")); }
+      else reject(Object.assign(new Error(b.error || "HTTP " + x.status), {status: x.status}));
+    };
+    x.onerror = () => reject(new Error("network"));
+    x.onabort = () => reject(new Error("network"));
+    x.send(blob);
+  });
+}
+async function sendOne(file, rel, row, batch) {
+  const target = info.is_host ? "share" : "inbox";
+  const bar = row.querySelector("i"), msg = row.querySelector(".msg");
+  const init = () => post("/api/upload/init", {name: file.name, size: file.size, rel, mtime: file.lastModified, target, batch, sender: (localStorage.getItem("os_sender") || "").trim()});
+  let st = await init();
+  if (st.done) { bar.style.width = "100%"; return; }
+  let id = st.id, have = st.ranges || [];
+  const covered = (o, e) => have.some(([a, b]) => a <= o && e <= b);
+  const todo = [];
+  for (let o = 0; o < file.size; o += CH) { const e = Math.min(o + CH, file.size); if (!covered(o, e)) todo.push([o, e]); }
+  if (!file.size) todo.push([0, 0]);
+  let confirmed = st.received || 0, finished = false, fatal = null, fails = 0;
+  const live = new Map(), started = Date.now(), base0 = confirmed;
+  let lastT = Date.now(), lastB = confirmed + 0, speed = 0;
+  const shown = () => { let n = confirmed; live.forEach(v => n += v); return n; };
+  const paint = () => {
+    const n = shown(); bar.style.width = (file.size ? Math.min(100, n / file.size * 100) : 0) + "%";
+    const now = Date.now();
+    if (now - lastT >= 700) { const inst = (n - lastB) / ((now - lastT) / 1000); speed = speed ? speed * 0.6 + inst * 0.4 : inst; lastT = now; lastB = n; }
+    if (speed > 1024 && !fails) { const left = (file.size - n) / speed; msg.textContent = fmt(speed) + "/s" + (fmtTime(left) ? " · " + fmtTime(left) : ""); }
+  };
+  const aborters = new Set();
+  async function worker() {
+    while (!fatal && todo.length) {
+      const [o, e] = todo.shift(), key = o;
+      try {
+        live.set(key, 0);
+        const r = await putChunk(id, o, file.slice(o, e), l => { live.set(key, l); paint(); }, x => aborters.add(x));
+        live.delete(key); confirmed += e - o; fails = 0; if (r.done) finished = true; paint();
+      } catch (err) {
+        live.delete(key);
+        if (err.status === 403 || err.status === 507 || err.status === 400) { fatal = err; return; }
+        todo.unshift([o, e]);
+        if (++fails > 40) { fatal = err; return; }
+        msg.textContent = t("resuming");
+        await sleep(Math.min(5000, 800 * fails));
+        if (err.status === 404) { try { const s2 = await init(); if (s2.done) { finished = true; todo.length = 0; return; } id = s2.id; } catch (e2) { if (e2.status === 403) { fatal = e2; return; } } }
+      }
+    }
+  }
+  const n = Math.min(streamsN(), Math.max(1, todo.length));
+  await Promise.all(Array.from({length: n}, worker));
+  if (fatal) throw fatal;
+  if (!finished && file.size) {
+    const s3 = await init();                      // the server decides whether we are really done
+    if (!s3.done) throw new Error(t("failed"));
+  }
+  bar.style.width = "100%";
+}
+/* Ask the laptop owner before sending: returns the approved batch id, or null. */
+async function askApproval(items, rows) {
+  const banner = document.createElement("div");
+  banner.className = "up";
+  banner.innerHTML = `<div class="row" style="justify-content:space-between"><span>${esc(t("waitApprove"))}</span><button class="ghost small">${esc(t("cancel"))}</button></div>`;
+  $("#ups").prepend(banner);
+  let cancelled = false, id = null;
+  banner.querySelector("button").onclick = async () => { cancelled = true; if (id) { try { await post("/api/send/" + id + "/cancel", {}); } catch (e) {} } };
+  const fail = msg => { banner.remove(); rows.forEach(r => { r.querySelector(".msg").innerHTML = `<span class="err">${esc(msg)}</span>`; r.querySelector(".bar").remove(); }); return null; };
+  rows.forEach(r => r.querySelector(".msg").textContent = t("waitApprove"));
+  try {
+    const r = await post("/api/send/request", {sender: (localStorage.getItem("os_sender") || "").trim(), files: items.map(({file, rel}) => ({name: file.name, rel, size: file.size}))});
+    if (r.status === "no_space") return fail(t("noSpace") + " (" + fmt(r.needed) + " > " + fmt(r.free) + ")");
+    id = r.id; let status = r.status;
+    while (status === "pending" && !cancelled) { await sleep(1000); status = (await api("/api/send/" + id)).status; }
+    if (cancelled) return fail(t("cancelledMsg"));
+    if (status !== "accepted") return fail(status === "rejected" ? t("rejectedMsg") : t("expiredMsg"));
+    banner.remove(); rows.forEach(r => r.querySelector(".msg").textContent = "");
+    return id;
+  } catch (e) { return fail(t("failed") + ": " + e.message); }
+}
+let queue = [], running = false;
+async function enqueue(items) {
+  if (!items.length) return;
+  const rows = items.map(({file, rel}) => {
+    const row = document.createElement("div");
+    row.className = "up";
+    row.innerHTML = `<div class="row" style="justify-content:space-between"><span class="name">${esc(rel || file.name)} <span class="mute">${fmt(file.size)}</span></span><span class="mute msg"></span></div><div class="bar"><i></i></div>`;
+    $("#ups").prepend(row);
+    return row;
+  });
+  let batch = null;
+  if (!info.is_host) { batch = await askApproval(items, rows); if (!batch) return; }
+  items.forEach(({file, rel}, i) => queue.push({file, rel, row: rows[i], batch}));
+  if (running) return;
+  running = true;
+  while (queue.length) {
+    const {file, rel, row, batch: b} = queue.shift();
+    try { await sendOne(file, rel, row, b); row.querySelector(".msg").textContent = t("done"); }
+    catch (e) { row.querySelector(".msg").innerHTML = `<span class="err">${t("failed")}: ${esc(e.status === 403 ? t("notApproved") : e.status === 507 ? t("noSpace") : e.message)}</span>`; }
+  }
+  running = false; refresh();
+}
+$("#pickFiles").onclick = () => $("#fileIn").click();
+$("#pickFolder").onclick = () => $("#dirIn").click();
+$("#fileIn").onchange = e => { enqueue([...e.target.files].map(file => ({file, rel: ""}))); e.target.value = ""; };
+$("#dirIn").onchange = e => { enqueue([...e.target.files].map(file => ({file, rel: file.webkitRelativePath || ""}))); e.target.value = ""; };
+async function fromDrop(dt) {
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean), out = [];
+  async function walk(en, path) {
+    if (en.isFile) out.push({file: await new Promise(r => en.file(r)), rel: path ? path + en.name : ""});
+    else if (en.isDirectory) {
+      const rd = en.createReader(); let batch;
+      do { batch = await new Promise(r => rd.readEntries(r)); for (const c of batch) await walk(c, path + en.name + "/"); } while (batch.length);
+    }
+  }
+  for (const en of entries) await walk(en, "");
+  return out.length ? out : [...dt.files].map(file => ({file, rel: ""}));
+}
+const drop = $("#drop");
+["dragenter", "dragover"].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(n => drop.addEventListener(n, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", async e => enqueue(await fromDrop(e.dataTransfer)));
+
+boot();
+</script>
+</body>
+</html>
